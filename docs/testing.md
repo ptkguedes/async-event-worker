@@ -14,6 +14,8 @@ The suites are split by the `integration` marker.
 
 The unit suite includes `test_worker_failure_routing.py`, which **injects failure** on the error path: `session_scope` is replaced by a context that raises (Postgres down). The tests show that the message still gets a `nack` (or goes to the DLX on the last hop) and that the persistence error is logged as `failed to persist task failure`.
 
+`test_dlq_replay.py` drives the replay command against an in-memory broker. It checks FIFO order (`popleft`), the `x-dlq-replay-count` cap, dry-run, and `--max-messages`.
+
 ## Integration suite
 
 ```bash

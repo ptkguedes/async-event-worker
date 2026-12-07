@@ -128,6 +128,18 @@ docker compose exec postgres psql -U app -d async_event_worker \
   -c "select task_id, status, attempts, error from tasks order by updated_at desc limit 1;"
 ```
 
+## Replay `dlx_tasks`
+
+Nothing in the topology moves a dead message back to `tasks`. Replay is explicit:
+
+```bash
+docker compose exec api python -m app.worker.replay --dry-run
+docker compose exec api python -m app.worker.replay --max-messages 100
+# or: make replay-dlq args="--dry-run"
+```
+
+The command drains the DLQ into a `collections.deque` and republishes with `popleft` (FIFO, O(1); `list.pop(0)` is O(n)). `x-dlq-replay-count` stops a message after `DLQ_REPLAY_MAX_ATTEMPTS` (default 3). How it works, including why the deque is returned newest-first on the way back, is in the README section **Replay the dead-letter queue**.
+
 ## Makefile
 
 `make` may be missing on the host (Windows, for example). The right-hand column is the same command.
@@ -147,6 +159,7 @@ docker compose exec postgres psql -U app -d async_event_worker \
 | `make fmt` | `python -m ruff format . && python -m ruff check . --fix` |
 | `make reset-broker` | `docker compose rm -sf rabbitmq`, then delete the `rabbitmqdata` volume |
 | `make dlq` | `docker compose exec rabbitmq rabbitmqctl list_queues name messages` |
+| `make replay-dlq` | `docker compose exec api python -m app.worker.replay` (pass `args="--dry-run"`) |
 | `make shell` | `docker compose exec api bash` |
 
 `make reset-broker` removes the RabbitMQ container and any volume whose name contains `rabbitmqdata`. It is required after a queue-argument change. See [operations](operations.md).

@@ -39,6 +39,7 @@ from app.worker.handlers import (
     parse_task_message,
     simulate_processing,
 )
+from app.worker.replay import with_replay_count
 from app.worker.retry import decide, retry_count_from_headers
 
 logger = logging.getLogger(__name__)
@@ -49,10 +50,16 @@ async def _send_to_dead_letter(
     headers: dict[str, object],
     publisher: TaskPublisher,
 ) -> None:
-    """Publica o corpo original na dead letter exchange e da ack na mensagem."""
+    """Publica o corpo original na dead letter exchange e da ack na mensagem.
+
+    O header `x-dlq-replay-count` (se a mensagem ja foi reprocessada a partir
+    da DLQ) e copiado para o dead letter. Sem isso o teto do comando de replay
+    zeraria a cada ciclo e uma mensagem envenenada voltaria para sempre.
+    """
+    source_headers = dict(message.headers) if message.headers else None
     await publisher.publish_to_dlx(
         body=message.body,
-        headers=headers,
+        headers=with_replay_count(headers, source_headers),
         original_exchange=message.exchange or "",
         original_routing_key=message.routing_key or "",
     )

@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help up down logs ps migrate revision test test-integration test-all lint fmt reset-broker dlq shell
+.PHONY: help up down logs ps migrate revision test test-integration test-all lint fmt reset-broker dlq replay-dlq shell
 
 help: ## Lista os alvos disponiveis
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\n", $$1, $$2}'
@@ -44,6 +44,9 @@ reset-broker: ## Apaga o volume do RabbitMQ (necessario ao mudar argumentos de f
 
 dlq: ## Mostra a contagem de mensagens nas filas (inclui dlx_tasks)
 	docker compose exec rabbitmq rabbitmqctl list_queues name messages
+
+replay-dlq: ## Reprocessa a DLQ (uso: make replay-dlq args="--dry-run")
+	docker compose exec api python -m app.worker.replay $(args)
 
 shell: ## Abre um shell no container da api
 	docker compose exec api bash
