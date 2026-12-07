@@ -23,6 +23,7 @@ Every variable is read from the environment or from a `.env` file. No queue name
 | `RABBITMQ_VHOST` | `/` | vhost; `/` or empty means the URL ends in `/` |
 | `AMQP_URL` | derived from the five above | optional override of the RabbitMQ URL |
 | `TASK_MAX_RETRIES` | `3` | retries before the DLX (4 processing attempts) |
+| `DLQ_REPLAY_MAX_ATTEMPTS` | `3` | how many times `python -m app.worker.replay` may send the same DLQ message back to the work queue before leaving it parked. Not a queue argument, so changing it does not need `make reset-broker` |
 | `RETRY_TTL_MS` | `10000` | delay between retries (`x-message-ttl`); deliveries at about 0s / 10s / 20s / 30s |
 | `WORKER_PREFETCH_COUNT` | `10` | in-flight messages per consumer (QoS) |
 | `PROCESSING_DELAY_SECONDS` | `0.5` | duration of the simulated processing step |

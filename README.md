@@ -69,6 +69,22 @@ docker compose exec rabbitmq rabbitmqctl list_queues name messages   # or: make 
 
 About 30 seconds later, `dlx_tasks` has 1 message and `tasks` / `tasks.retry` are empty. The database row is `FAILED` with `attempts = 4`. The management UI **Get messages** view shows the original body plus `x-retry-count: 3`, `x-attempts: 4`, `x-failure-reason`, `x-original-exchange`, `x-original-routing-key`, and `x-failed-at`.
 
+### Replay the dead-letter queue
+
+`dlx_tasks` has no dead-letter exchange, so nothing in the topology moves a parked message back to `tasks`. Replay is a separate command:
+
+```bash
+docker compose exec api python -m app.worker.replay --dry-run
+docker compose exec api python -m app.worker.replay --max-messages 100
+# same thing: make replay-dlq args="--dry-run"
+```
+
+The command drains `dlx_tasks` into a `collections.deque` and republishes to `tasks.exchange` (routing key `tasks.process`) with `popleft`, so the oldest dead message is the first one back on the work queue. Each republish increments the `x-dlq-replay-count` header. The worker copies that header the next time it dead-letters the message, and once the count reaches `DLQ_REPLAY_MAX_ATTEMPTS` (default 3) the command leaves the message on `dlx_tasks` and logs `dlq message parked`. A poison payload cannot cycle forever. `--dry-run` builds the same plan and puts every message back. `--max-messages` stops the drain early; anything that was not pulled stays on the DLQ.
+
+The deque is the FIFO because `append` and `popleft` are O(1). Taking from the front of a list with `list.pop(0)` shifts every remaining item, which is O(n) per message and O(n²) across the batch. Messages that go back to the DLQ are returned newest-first (`pop` on the right, also O(1)): `nack(requeue=True)` inserts at the head, and returning them in reverse restores the original order.
+
+The republished message does not carry `x-death`, so the worker starts a fresh retry budget. The row is still `FAILED`, which the claim treats as available. Outside Compose, set `RABBITMQ_HOST=localhost` so `Settings` can reach the broker.
+
 API examples, the four containers, and the Makefile: [docs/running.md](docs/running.md).
 
 ## Tests and CI
@@ -84,13 +100,13 @@ python -m ruff check .              # or: make lint
 
 `pyproject.toml` sets `addopts` to `-m 'not integration'`, so a plain `pytest` run stays on the unit suite. The same commands are `make test`, `make test-integration`, `make test-all`, and `make lint`.
 
-**84 test functions, 95 collected cases.** Two unit tests in `tests/unit/test_retry_policy.py` are parametrized (8 `x-death` header cases and 5 `decide` cases), which is why collection is larger than the function count.
+**95 test functions, 111 collected cases.** Two unit tests in `tests/unit/test_retry_policy.py` are parametrized (8 `x-death` header cases and 5 `decide` cases) and one in `tests/unit/test_dlq_replay.py` (6 `x-dlq-replay-count` cases), which is why collection is larger than the function count.
 
 | Suite | Functions | Collected | Services |
 |---|---|---|---|
-| Unit (`tests/unit`, 9 modules) | 74 | 85 | none (in-memory fakes) |
+| Unit (`tests/unit`, 10 modules) | 85 | 101 | none (in-memory fakes) |
 | Integration (`tests/integration`, 4 modules) | 10 | 10 | PostgreSQL and RabbitMQ |
-| Total | 84 | 95 | |
+| Total | 95 | 111 | |
 
 [GitHub Actions](.github/workflows/ci.yml) runs on every push and pull request: `ruff check`, the unit suite, and the integration suite. Integration runs against service containers (`postgres:17-alpine` and `rabbitmq:4.3-management-alpine`), not against Docker Compose. The job fails if those tests are skipped. Locally, the integration suite skips with an explanatory message when either service does not answer within 5 seconds.
 

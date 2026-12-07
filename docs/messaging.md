@@ -61,8 +61,9 @@ A task that fails every time ends as **1 message in `dlx_tasks`** and a row with
 | `x-original-exchange` | `tasks.exchange` |
 | `x-original-routing-key` | `tasks.process` |
 | `x-failed-at` | ISO-8601 UTC timestamp |
+| `x-dlq-replay-count` | how many times this message has already been replayed out of the DLQ. Absent on the first death |
 
-`publish_to_dlx` sets `x-original-exchange`, `x-original-routing-key`, and `x-failed-at`. The other three headers are passed in by the worker. The **original body** is preserved, so the message can be reprocessed by hand.
+`publish_to_dlx` sets `x-original-exchange`, `x-original-routing-key`, and `x-failed-at`. The worker passes `x-retry-count`, `x-attempts`, and `x-failure-reason`, and copies `x-dlq-replay-count` when the delivery already has one. The **original body** is preserved. `python -m app.worker.replay` republishes that body to the work queue; see the README. The replay does not copy `x-death`, so the worker gives the message a fresh retry budget. The replay cap is the separate `x-dlq-replay-count` header.
 
 ## Idempotent claim
 
