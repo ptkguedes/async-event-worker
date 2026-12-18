@@ -19,6 +19,12 @@ X_ORIGINAL_EXCHANGE_HEADER = "x-original-exchange"
 X_ORIGINAL_ROUTING_KEY_HEADER = "x-original-routing-key"
 X_FAILED_AT_HEADER = "x-failed-at"
 
+# Contador do comando de replay (`python -m app.worker.replay`). Nao e o
+# x-death: sobrevive a um novo ciclo de retry/DLX porque o worker o copia
+# ao republicar na dead letter exchange. Ao atingir o teto a mensagem fica
+# na DLQ em vez de voltar para a fila de trabalho.
+X_DLQ_REPLAY_COUNT_HEADER = "x-dlq-replay-count"
+
 # Chave de payload que forca a falha do processamento (usada em demos e testes).
 FORCE_FAILURE_KEY = "force_failure"
 

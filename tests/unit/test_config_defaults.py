@@ -66,6 +66,7 @@ def test_resilience_defaults() -> None:
     settings = _settings()
     assert settings.task_max_retries == 3
     assert settings.retry_ttl_ms == 10_000
+    assert settings.dlq_replay_max_attempts == 3
 
 
 def test_empty_prefix_keeps_names_unchanged() -> None:
@@ -117,6 +118,11 @@ def test_claim_lease_default_sits_above_the_db_timeouts_and_below_the_retry_budg
 def test_claim_lease_must_be_positive() -> None:
     with pytest.raises(ValueError):
         _settings(claim_lease_seconds=0)
+
+
+def test_dlq_replay_max_attempts_cannot_be_negative() -> None:
+    with pytest.raises(ValueError):
+        _settings(dlq_replay_max_attempts=-1)
 
 
 def test_database_timeout_defaults() -> None:

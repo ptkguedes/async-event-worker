@@ -33,14 +33,14 @@ Estrutura de pastas:
 ```
 app/
   api/       main.py, deps.py, schemas.py, v1/tasks.py, v1/health.py
-  worker/    main.py (entrypoint + callback), handlers.py, retry.py
+  worker/    main.py (entrypoint + callback), handlers.py, retry.py, replay.py
   core/      config.py, topology.py, broker.py, logging.py, constants.py, exceptions.py
   db/        base.py, models.py, session.py, repository.py
 alembic/     env.py (async) + versions/0001_create_tasks_table.py,
              versions/0002_add_claimed_at_to_tasks.py,
              versions/0003_add_claim_id_to_tasks.py
 tests/
-  unit/          9 arquivos, sem serviço externo (fakes em memória)
+  unit/          10 arquivos, sem serviço externo (fakes em memória)
   integration/   conftest.py + os fluxos de sucesso, idempotência, DLX e timeouts
 ```
 
@@ -156,8 +156,9 @@ uma mensagem sem ack e sem nack seguraria um slot de prefetch para sempre.
 | `x-original-exchange` | `tasks.exchange` |
 | `x-original-routing-key` | `tasks.process` |
 | `x-failed-at` | timestamp ISO-8601 UTC |
+| `x-dlq-replay-count` | quantas vezes esta mensagem já voltou da DLQ; ausente na primeira morte |
 
-O **corpo original** da mensagem é preservado intacto, para permitir reprocessamento manual.
+O **corpo original** da mensagem é preservado intacto. O comando da seção 5 republica esse corpo na fila de trabalho.
 
 ### Garantia de idempotência
 
@@ -413,6 +414,22 @@ docker compose exec postgres psql -U app -d async_event_worker \
   -c "select task_id, status, attempts, error from tasks order by updated_at desc limit 1;"
 ```
 
+### Reprocessar a fila morta
+
+`dlx_tasks` não tem dead-letter exchange: nada na topologia devolve uma mensagem estacionada para `tasks`. O replay é um comando à parte:
+
+```bash
+docker compose exec api python -m app.worker.replay --dry-run
+docker compose exec api python -m app.worker.replay --max-messages 100
+# o mesmo: make replay-dlq args="--dry-run"
+```
+
+O comando drena `dlx_tasks` para um `collections.deque` e republica em `tasks.exchange` (routing key `tasks.process`) com `popleft`: a mensagem morta há mais tempo é a primeira a voltar para a fila de trabalho. Cada republicação incrementa o header `x-dlq-replay-count`. O worker copia esse header na próxima vez que manda a mensagem para a DLQ e, quando o contador chega a `DLQ_REPLAY_MAX_ATTEMPTS` (default 3), o comando deixa a mensagem em `dlx_tasks` e loga `dlq message parked`. Um payload envenenado não circula para sempre. `--dry-run` monta o mesmo plano e devolve todas as mensagens. `--max-messages` interrompe a drenagem; o que não foi lido continua na DLQ.
+
+O deque é o FIFO porque `append` e `popleft` são O(1). Tirar da frente de uma lista com `list.pop(0)` desloca o restante, O(n) por mensagem e O(n²) no lote. As mensagens que voltam para a DLQ saem da direita do deque (também O(1)), da mais nova para a mais antiga: `nack(requeue=True)` insere na cabeça, e devolver nessa ordem restaura a ordem original.
+
+A mensagem republicada não carrega `x-death`, então o worker começa um orçamento novo de retentativas. A linha continua `FAILED`, e o claim trata esse estado como disponível. Fora do Compose, defina `RABBITMQ_HOST=localhost` para o `Settings` alcançar o broker.
+
 ---
 
 ## 6. Testes
@@ -432,6 +449,9 @@ A suíte unitária inclui `test_worker_failure_routing.py`, que faz **injeção 
 de erro: `session_scope` é substituído por um contexto que levanta (simulando o Postgres fora) e
 os testes provam que a mensagem ainda recebe `nack` (ou vai para a DLX, no último hop) e que o
 erro de persistência é logado como `failed to persist task failure`.
+
+`test_dlq_replay.py` exercita o replay contra um broker em memória: ordem FIFO (`popleft`), o teto
+de `x-dlq-replay-count`, o dry-run e o `--max-messages`.
 
 ### Suíte de integração
 
@@ -497,6 +517,7 @@ python -m ruff format .    # ou: make fmt
 | `make fmt` | `python -m ruff format . && python -m ruff check . --fix` |
 | `make reset-broker` | `docker compose rm -sf rabbitmq && docker volume rm <projeto>_rabbitmqdata` |
 | `make dlq` | `docker compose exec rabbitmq rabbitmqctl list_queues name messages` |
+| `make replay-dlq` | `docker compose exec api python -m app.worker.replay` (`args="--dry-run"`) |
 | `make shell` | `docker compose exec api bash` |
 
 ---
@@ -530,6 +551,7 @@ derivado.
 | `RABBITMQ_VHOST` | `/` | vhost; `/` ou vazio = URL terminando em `/` |
 | `AMQP_URL` | derivada das 5 acima | override opcional da conexão do RabbitMQ |
 | `TASK_MAX_RETRIES` | `3` | retentativas antes da DLX (4 processamentos) |
+| `DLQ_REPLAY_MAX_ATTEMPTS` | `3` | vezes que o replay pode devolver a mesma mensagem da DLQ; depois disso ela fica estacionada |
 | `RETRY_TTL_MS` | `10000` | atraso entre retentativas (`x-message-ttl`); entregas em ~0s/10s/20s/30s |
 | `WORKER_PREFETCH_COUNT` | `10` | mensagens em voo por consumidor (QoS) |
 | `PROCESSING_DELAY_SECONDS` | `0.5` | duração do processamento simulado |

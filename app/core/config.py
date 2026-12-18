@@ -91,6 +91,13 @@ class Settings(BaseSettings):
     retry_routing_key: str = "tasks.retry"
     dlx_routing_key: str = "tasks.dead"
 
+    # Replay da DLQ: quantas vezes `python -m app.worker.replay` pode devolver
+    # a mesma mensagem de dlx_tasks para a fila de trabalho. O contador vive
+    # no header x-dlq-replay-count. Ao atingir o teto a mensagem continua na
+    # DLQ (e o comando a reporta) em vez de circular para sempre.
+    # Nao e argumento de fila: mudar este valor NAO exige reset-broker.
+    dlq_replay_max_attempts: int = Field(3, ge=0)
+
     # Resiliencia: 3 retentativas automaticas (4 processamentos no total) antes da DLX.
     #
     # O TTL e `x-message-ttl` da fila de retry, logo ele tambem define QUANDO

@@ -18,14 +18,14 @@ The API does not run business logic. It validates the payload, publishes the mes
 ```
 app/
   api/       main.py, deps.py, schemas.py, v1/tasks.py, v1/health.py
-  worker/    main.py (entrypoint + callback), handlers.py, retry.py
+  worker/    main.py (entrypoint + callback), handlers.py, retry.py, replay.py
   core/      config.py, topology.py, broker.py, logging.py, constants.py, exceptions.py
   db/        base.py, models.py, session.py, repository.py
 alembic/     env.py (async) + versions/0001_create_tasks_table.py,
              versions/0002_add_claimed_at_to_tasks.py,
              versions/0003_add_claim_id_to_tasks.py
 tests/
-  unit/          9 modules, no external service (in-memory fakes)
+  unit/          10 modules, no external service (in-memory fakes)
   integration/   conftest.py + success, idempotency, DLX, and timeout flows
 ```
 
