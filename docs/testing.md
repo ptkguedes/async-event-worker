@@ -40,6 +40,7 @@ python -m pytest -m integration -q
 | `test_idempotency.py` | `claim_id` **fencing** | lease expired plus a re-claim by another consumer: both report-backs from the zombie worker return `CLAIM_LOST`, and the row keeps reflecting the live owner, including after that owner writes `COMPLETED`. |
 | `test_db_timeouts.py` | **database timeouts** | the GUC read back from the server shows that `connect_args` took effect; `select pg_sleep(...)` past the timeout raises `DBAPIError` with sqlstate `57014` without invalidating the connection; an engine built the way `alembic/env.py` builds one reports `statement_timeout = 0` (a migration cannot be killed halfway). |
 | `test_dlx_routing.py` | DLX | exactly **1 message** in `test_dlx_tasks` with `x-attempts == 4` and `x-retry-count == 3`, a `FAILED` row with `attempts == 4`, and empty work and retry queues. |
+| `test_queue_depth.py` | queue depth helper | `queue_message_count` issues a live passive `Queue.Declare`. A publish or a purge after the fixture declared the queue on the same robust channel must change the number the assertion reads. |
 
 ## Lint
 

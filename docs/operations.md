@@ -10,6 +10,7 @@
 - **QoS / prefetch** (`set_qos(prefetch_count=...)`). Limits in-flight messages per consumer, so the worker can scale horizontally without one process hoarding work.
 - **Manual ack** (no `message.process()`). Where a failed message goes depends on the retry count, so `ack` and `nack` are explicit. A process that dies mid-processing causes a redelivery, and the idempotent claim avoids a duplicate side effect while the lease is still valid.
 - **Result persisted before ack.** `COMPLETED` is written to Postgres before the message is confirmed.
+- **Graceful shutdown.** On stop the worker cancels the consumer, waits for in-flight deliveries to ack or nack, and only then closes the channel. Closing earlier drops the ack (`basic.ack` on a closed channel) and RabbitMQ requeues the message.
 
 ## Credentials
 

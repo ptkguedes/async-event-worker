@@ -100,13 +100,13 @@ python -m ruff check .              # or: make lint
 
 `pyproject.toml` sets `addopts` to `-m 'not integration'`, so a plain `pytest` run stays on the unit suite. The same commands are `make test`, `make test-integration`, `make test-all`, and `make lint`.
 
-**95 test functions, 111 collected cases.** Two unit tests in `tests/unit/test_retry_policy.py` are parametrized (8 `x-death` header cases and 5 `decide` cases) and one in `tests/unit/test_dlq_replay.py` (6 `x-dlq-replay-count` cases), which is why collection is larger than the function count.
+**97 test functions, 113 collected cases.** Two unit tests in `tests/unit/test_retry_policy.py` are parametrized (8 `x-death` header cases and 5 `decide` cases) and one in `tests/unit/test_dlq_replay.py` (6 `x-dlq-replay-count` cases), which is why collection is larger than the function count.
 
 | Suite | Functions | Collected | Services |
 |---|---|---|---|
 | Unit (`tests/unit`, 10 modules) | 85 | 101 | none (in-memory fakes) |
-| Integration (`tests/integration`, 4 modules) | 10 | 10 | PostgreSQL and RabbitMQ |
-| Total | 95 | 111 | |
+| Integration (`tests/integration`, 5 modules) | 12 | 12 | PostgreSQL and RabbitMQ |
+| Total | 97 | 113 | |
 
 [GitHub Actions](.github/workflows/ci.yml) runs on every push and pull request: `ruff check`, the unit suite, and the integration suite. Integration runs against service containers (`postgres:17-alpine` and `rabbitmq:4.3-management-alpine`), not against Docker Compose. The job fails if those tests are skipped. Locally, the integration suite skips with an explanatory message when either service does not answer within 5 seconds.
 

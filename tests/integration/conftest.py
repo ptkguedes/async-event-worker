@@ -209,6 +209,10 @@ async def running_worker(
             await asyncio.wait_for(worker, timeout=WORKER_SHUTDOWN_TIMEOUT_SECONDS)
         except TimeoutError:
             worker.cancel()
+            try:
+                await worker
+            except asyncio.CancelledError:
+                pass
 
 
 async def fetch_task(settings: Settings, task_id: uuid.UUID) -> Task | None:
@@ -247,9 +251,18 @@ async def wait_for_task(
 
 
 async def queue_message_count(channel: AbstractChannel, queue_name: str) -> int:
-    """Mensagens prontas na fila (declaracao passiva, nao altera a topologia)."""
-    queue = await channel.declare_queue(queue_name, passive=True)
-    return queue.declaration_result.message_count
+    """Mensagens prontas na fila (Queue.Declare passivo no broker).
+
+    `RobustChannel.declare_queue(passive=True)` devolve a instancia em cache
+    SEM novo RPC quando a fila ja foi declarada neste canal. Nesse caso
+    `declaration_result.message_count` fica preso na contagem da declaracao
+    original: publicar, consumir ou dar purge depois disso nao atualiza o
+    numero. A suite usa o mesmo canal robusto da fixture `broker_channel`,
+    entao a unica leitura fiel e um Queue.Declare passivo no canal real.
+    """
+    underlay = await channel.get_underlay_channel()
+    declaration = await underlay.queue_declare(queue=queue_name, passive=True)
+    return int(declaration.message_count or 0)
 
 
 async def wait_for_empty_queue(

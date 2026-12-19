@@ -290,15 +290,30 @@ async def run_worker(
     # aplica o mesmo valor; reafirmar aqui deixa a QoS do consumidor explicita).
     await broker.channel.set_qos(prefetch_count=app_settings.worker_prefetch_count)
 
-    consumer_tag = await topology.tasks_queue.consume(
-        partial(
-            on_message,
-            settings=app_settings,
-            publisher=publisher,
-            processor=partial(simulate_processing, settings=app_settings),
-        ),
-        no_ack=False,
-    )
+    # aio-pika dispara o callback em outra task e `cancel()` / `channel.close()`
+    # NAO esperam essa task. Sem o rastreio abaixo o shutdown fecha o canal com
+    # a mensagem ainda unacked: o `basic.ack` cai em canal fechado e o broker
+    # reencaminha a mensagem -- exatamente a corrida que a suite de integracao
+    # via como sobra na fila do teste seguinte.
+    in_flight: set[asyncio.Task[object]] = set()
+    processor = partial(simulate_processing, settings=app_settings)
+
+    async def _consume_one(message: AbstractIncomingMessage) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            in_flight.add(task)
+        try:
+            await on_message(
+                message,
+                settings=app_settings,
+                publisher=publisher,
+                processor=processor,
+            )
+        finally:
+            if task is not None:
+                in_flight.discard(task)
+
+    consumer_tag = await topology.tasks_queue.consume(_consume_one, no_ack=False)
     logger.info(
         "worker consuming",
         extra={
@@ -313,6 +328,15 @@ async def run_worker(
     finally:
         logger.info("worker shutting down")
         await topology.tasks_queue.cancel(consumer_tag)
+        # `cancel-ok` impede novas entregas, mas callbacks ja despachados
+        # ainda podem nao ter entrado em `_consume_one`. O loop espera o
+        # conjunto esvaziar de verdade antes de fechar o canal.
+        while True:
+            await asyncio.sleep(0)
+            pending = tuple(in_flight)
+            if not pending:
+                break
+            await asyncio.gather(*pending, return_exceptions=True)
         await broker.close()
         await dispose_engine()
         logger.info("worker stopped")
